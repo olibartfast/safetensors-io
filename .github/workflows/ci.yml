@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev nlohmann-json3-dev
+
+      - name: Configure (Release, -Werror)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSTIO_BUILD_TESTS=ON -DSTIO_BUILD_CLI=ON -DSTIO_WERROR=ON
+
+      - name: Build
+        run: cmake --build build -j2
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev nlohmann-json3-dev
+
+      - name: Configure (ASan/UBSan, -Werror)
+        run: |
+          cmake -S . -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DSTIO_BUILD_TESTS=ON -DSTIO_BUILD_CLI=ON \
+            -DSTIO_SANITIZERS=ON -DSTIO_WERROR=ON
+
+      - name: Build
+        run: cmake --build build-san -j2
+
+      - name: Test
+        run: ASAN_OPTIONS=detect_leaks=1 ctest --test-dir build-san --output-on-failure
+
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang nlohmann-json3-dev
+
+      - name: Configure fuzzers
+        run: |
+          cmake -S . -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=Debug -DSTIO_BUILD_FUZZERS=ON \
+            -DSTIO_SANITIZERS=ON -DSTIO_BUILD_TESTS=OFF -DSTIO_BUILD_CLI=OFF \
+            -DSTIO_WERROR=ON
+
+      - name: Build fuzzers
+        run: cmake --build build-fuzz -j2
+
+      - name: Fuzz header parser
+        run: |
+          cp -r tests/fuzz/corpus/safetensors /tmp/corpus_safetensors
+          ./build-fuzz/tests/fuzz_safetensors -max_total_time=30 -rss_limit_mb=2048 /tmp/corpus_safetensors
+
+      - name: Fuzz shard index parser
+        run: |
+          cp -r tests/fuzz/corpus/index /tmp/corpus_index
+          ./build-fuzz/tests/fuzz_index -max_total_time=15 -rss_limit_mb=2048 /tmp/corpus_index
+
+  torch-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libgtest-dev nlohmann-json3-dev
+
+      - name: Install CPU LibTorch and Python test dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install numpy safetensors
+
+      - name: Configure (Torch + Python interop)
+        run: |
+          TORCH_CMAKE=$(python3 -c 'import torch, pathlib; print(pathlib.Path(torch.__file__).parent / "share" / "cmake")')
+          cmake -S . -B build-torch -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSTIO_WITH_TORCH=ON -DSTIO_BUILD_TESTS=ON -DSTIO_BUILD_CLI=ON \
+            -DSTIO_WERROR=ON -DSTIO_PYTHON_EXECUTABLE="$(which python3)" \
+            -DCMAKE_PREFIX_PATH="$TORCH_CMAKE"
+
+      - name: Build
+        run: cmake --build build-torch -j2
+
+      - name: Test
+        run: ctest --test-dir build-torch --output-on-failure

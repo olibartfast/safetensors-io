@@ -1,0 +1,18 @@
+# Build directories
+/build*/
+/cmake-build-*/
+
+# Local artifacts
+/out/
+/checkpoints/
+*.safetensors.tmp
+*.stio-tmp-*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editors
+.vscode/
+.idea/

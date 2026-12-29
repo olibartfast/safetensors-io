@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+if(@STIO_CONFIG_WITH_TORCH@)
+    find_dependency(Torch)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/stioTargets.cmake")
+
+check_required_components(safetensors-io)

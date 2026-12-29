@@ -1,0 +1,5 @@
+add_executable(stio_cli stio.cpp)
+set_target_properties(stio_cli PROPERTIES OUTPUT_NAME stio)
+target_compile_features(stio_cli PRIVATE cxx_std_20)
+target_compile_options(stio_cli PRIVATE ${PROJECT_WARNING_FLAGS})
+target_link_libraries(stio_cli PRIVATE stio::core)
