@@ -98,6 +98,7 @@ jobs:
           python3 -m pip install --upgrade pip
           python3 -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
           python3 -m pip install numpy safetensors
+          python3 -m pip install "optimum[onnx]>=2.1" "transformers>=4.36,<4.58" onnx onnxruntime
 
       - name: Configure (Torch + Python interop)
         run: |

@@ -49,9 +49,22 @@ It was built to replace the custom safetensors loader in
 - **CLI** (`stio`)
   - `stio inspect <file> [--json]` lists metadata and tensor layout for a file or sharded index.
   - `stio verify <file>` validates a safetensors file or sharded index, exiting non-zero on error.
+- **Optional model exporter** (`stio-export`, independent Python tool under `python/`)
+  - Exports a safetensors checkpoint directory to **ONNX via Hugging Face Optimum**
+    (`optimum[onnx]`, verified with `onnx.checker` and ONNX Runtime), builds **TensorRT**
+    engines with `trtexec`, and exports **LibTorch** TorchScript (`model.pt`) where the model is
+    traceable/scriptable.
+  - Supports Transformers/Diffusers/Timm/SentenceTransformers checkpoints that Optimum knows
+    (with `--trust-remote-code` and `--task` for custom/local models), plus custom TorchScript
+    classes via `--model-class` and `--example-inputs`.
+  - Writes an `export_manifest.json` with safetensors tensor counts/bytes/dtypes, chosen task,
+    backend outputs, runtime input/output signatures, and per-backend errors. `export --backend all`
+    continues across backends and exits non-zero if any backend failed.
+  - The C++ targets remain Python-free; safetensors weights alone still need model architecture
+    metadata/code (a weights-only `.safetensors` file cannot become a runnable graph).
 
-Out of scope for v1: `.pth` reading, dtype conversion, quantization, Hub downloads, GPUDirect,
-big-endian hosts, and Python bindings.
+Out of scope for v1: `.pth` reading, dtype conversion, quantization, Hub downloads in the C++
+library, GPUDirect, big-endian hosts, and Python bindings.
 
 ## Build
 
@@ -192,6 +205,56 @@ stio inspect model.safetensors.index.json
 stio verify model.safetensors.index.json
 ```
 
+### Model exporter (`stio-export`)
+
+`python/` is an optional, standalone Python package (`stio-export`) for exporting safetensors
+checkpoints to runtime artifacts. It does not modify or depend on the C++ library targets.
+
+```bash
+# Install into a Python environment (requires torch; pulls Optimum/Transformers/ONNX/ORT)
+python3 -m pip install -e ./python
+
+# Inspect a safetensors model directory (validates safetensors headers/config.json)
+stio-export inspect ./model-dir --json
+
+# Export ONNX (Optimum), TensorRT (trtexec), and LibTorch TorchScript
+stio-export export ./model-dir --backend all --output-dir out
+# Or a single backend:
+stio-export export ./model-dir --backend onnx --output-dir out/onnx
+stio-export export ./model-dir --backend tensorrt --onnx-dir out/onnx --output-dir out/trt \
+  --trtexec /path/to/trtexec --trt-precision fp16
+stio-export export ./model-dir --backend libtorch --output-dir out/libtorch
+```
+
+Layout for `export --backend all`:
+
+```
+out/
+  onnx/                  # Optimum export (model.onnx, config/processor files, ...)
+  tensorrt/              # *.engine built with trtexec from the ONNX files
+  libtorch/              # model.pt (TorchScript), example_inputs.pt, torchscript_inputs.json
+  export_manifest.json   # source safetensors summary, task, backend results and errors
+```
+
+Notes and limits:
+
+- **Optimum** exports Transformers/Diffusers/Timm/SentenceTransformers models to **ONNX**; it
+  does not export LibTorch or TensorRT directly. TensorRT engines are built from the exported
+  ONNX with `trtexec` (found on `PATH`, `$TRTEXEC`, `$TENSORRT_ROOT/bin/trtexec`, or `--trtexec`).
+- **LibTorch** uses TorchScript (`torch.jit.trace`/`script`) with generated dummy inputs or
+  `--example-inputs inputs.pt` (a `torch.save` dict/tuple of tensors); custom modules can be
+  selected with `--model-class module:Class`. Non-traceable architectures fail that backend with
+  an actionable error while ONNX/TensorRT outputs remain available (exit status is non-zero if
+  any requested backend fails).
+- Task inference covers common `config.json` architectures; for local models that Optimum cannot
+  infer automatically, pass `--task` (and `--library-name` for non-Transformers libraries). Hub
+  repo ids and `--trust-remote-code` are supported by Optimum/Transformers.
+- A weights-only `.safetensors` file has no architecture graph; `stio-export` requires a model
+  directory with `config.json`/`model_index.json`. Custom weights need model code or a
+  `--model-class` TorchScript wrapper.
+- `stio-export tensorrt model.onnx --output-dir engines --trtexec ...` builds engines from an
+  existing ONNX file/directory without re-exporting.
+
 ## Validation
 
 - **Unit tests** cover header validation errors, all 22 dtypes, typed access/alignment, reader
@@ -209,6 +272,13 @@ stio verify model.safetensors.index.json
 - **Streaming memory**: `WriteMemoryStreams` writes 32 × 8 MiB tensors (256 MiB) reusing one
   8 MiB buffer and fails if peak RSS exceeds 128 MiB (typically ~13 MiB in release, ~25 MiB
   under ASan).
+- **Exporter tests**: `python/tests/test_exporter.py` (stdlib `unittest`, runs as
+  `ExporterUnitTests`) covers inspection, Optimum command construction, staged ONNX output,
+  TensorRT command/engine handling, TorchScript export, and CLI orchestration.
+  `tests/python/test_exporter_integration.py` (`ExporterIntegration`, skips with exit 77 when
+  optional dependencies are absent) creates a tiny BERT checkpoint and verifies real
+  Optimum/ONNX Runtime, TorchScript, and TensorRT-subcommand exports, including output parity
+  against PyTorch.
 
 ## Layout
 
@@ -216,7 +286,8 @@ stio verify model.safetensors.index.json
 include/stio/       public headers (no nlohmann/json)
 src/                core implementation, internal JSON/validation, CLI/torch sources
 apps/               stio CLI
-tests/              GoogleTest tests, Python interop, memory probe, fuzzers, fixtures
+python/             optional standalone stio-export package (Optimum/TensorRT/LibTorch)
+tests/              GoogleTest tests, Python interop, exporter integration, memory probe, fuzzers, fixtures
 ```
 
 ## License

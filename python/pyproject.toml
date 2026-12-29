@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stio-export"
+version = "0.1.0"
+description = "Optional exporter for safetensors checkpoints: ONNX Runtime (Optimum), TensorRT engines, and LibTorch TorchScript"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+    "safetensors>=0.4",
+    "torch>=2.1",
+    "transformers>=4.36,<4.58",
+    "optimum[onnx]>=2.1",
+    "onnx>=1.14",
+    "onnxruntime>=1.18",
+]
+
+[project.optional-dependencies]
+diffusers = ["diffusers>=0.28"]
+timm = ["timm>=0.9"]
+sentence-transformers = ["sentence-transformers>=2.2"]
+all = [
+    "diffusers>=0.28",
+    "timm>=0.9",
+    "sentence-transformers>=2.2",
+]
+
+[project.scripts]
+stio-export = "stio_export.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["stio_export*"]

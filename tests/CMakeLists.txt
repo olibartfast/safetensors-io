@@ -65,6 +65,18 @@ if(STIO_BUILD_TESTS)
         endif()
         add_test(NAME PythonRoundTrip COMMAND ${STIO_PYTHON_TEST_COMMAND})
         set_tests_properties(PythonRoundTrip PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+
+        add_test(NAME ExporterUnitTests
+            COMMAND "${STIO_PYTHON_EXECUTABLE}" -m unittest discover -s "${PROJECT_SOURCE_DIR}/python/tests" -v
+        )
+        set_tests_properties(ExporterUnitTests PROPERTIES
+            ENVIRONMENT "PYTHONPATH=${PROJECT_SOURCE_DIR}/python"
+            TIMEOUT 120
+        )
+        add_test(NAME ExporterIntegration
+            COMMAND "${STIO_PYTHON_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/python/test_exporter_integration.py"
+        )
+        set_tests_properties(ExporterIntegration PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
     endif()
 endif()
 
