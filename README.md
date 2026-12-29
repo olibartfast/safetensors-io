@@ -6,7 +6,7 @@ files, designed to be interchangeable with the Python `safetensors` package. It 
 (`stio::torch`), sharded checkpoint support, and a small `stio` CLI.
 
 It was built to replace the custom safetensors loader in
-[FoundationFlow-cpp-inference](https://github.com/olibartfast/FoundationFlow-cpp-inference).
+[foundation-flow-cpp-inference](https://github.com/olibartfast/foundation-flow-cpp-inference).
 
 ## Features
 
